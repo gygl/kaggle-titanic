@@ -1,0 +1,11 @@
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+.Rprofile
+air.toml
+_targets/
+data/*
+predictions/*
+submissions/*
+.vscode/
