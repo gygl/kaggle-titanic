@@ -1,11 +1,10 @@
+library(conflicted)
 library(checkmate)
-library(dplyr)
 library(janitor)
 library(readr)
 library(targets)
 library(tidymodels)
-
-
+library(tidyverse)
 conflicted::conflict_prefer("filter", "dplyr")
 
 tar_source("R")
@@ -26,43 +25,40 @@ list(
 
   # Folds and prepro recipe -------------------------------------------------
 
-  tar_target(train_folds, create_train_fold(train_data)),
+  tar_target(
+    train_folds,
+    create_train_fold(
+      train_data,
+      nb_partition = 10,
+      nb_repeats = 1,
+      seed = 04032025
+    )
+  ),
   tar_target(cores, parallel::detectCores()),
   tar_target(train_recipe, make_train_recipe(train_data)),
 
-  # -------------------------------------------------------------------------
+  # Workflows --------------------------------------------------------------
 
-  # Define models -----------------------------------------------------------
-
-  ## penalized log. regression ----
-  tar_target(log_reg_mod_spec, define_log_reg()),
-  tar_target(log_reg_mod_param_grid, get_grid_log_reg_penalty()),
-  tar_target(
-    log_reg_workflow,
-    get_log_reg_workflow(log_reg_mod_spec, train_recipe)
-  ),
-
-  ## random forest ----
-  tar_target(
-    rand_forest_mod_spec,
-    define_rand_forest(cores, n_trees = 5000)
-  ),
+  tar_target(log_reg_workflow, get_log_reg_workflow(train_recipe)),
   tar_target(
     rand_forest_workflow,
-    get_rand_forest_workflow(rand_forest_mod_spec, train_recipe)
+    get_rand_forest_workflow(train_recipe, n_trees = 2000, cores)
   ),
-
-  ## xgboost model ----
-  tar_target(xgboost_mod_spec, define_xgboost_model(n_trees = 5000)),
   tar_target(
     xgboost_workflow,
-    get_xgboost_workflow(xgboost_mod_spec, train_recipe)
-  ),
-  tar_target(
-    xgboost_params_grid,
-    get_xgboost_grid(train_data, grid_size = 50)
+    get_xgboost_workflow(train_recipe, n_trees = 2000, stop_iter = 50)
   ),
 
+  # Parameters (XGboost only) ----------------------------------------------
+  # TODO: work on parameters
+  tar_target(
+    xgboost_param,
+    get_xgboost_param(
+      learn_rate_list = list(range = c(-4, -.5), trans = transform_log10()),
+      train_data,
+      grid_size = 25
+    )
+  ),
   # Model tuning ------------------------------------------------------------
 
   tar_target(
@@ -70,16 +66,22 @@ list(
     tune_log_reg(
       log_reg_workflow,
       train_folds,
-      log_reg_mod_param_grid
+      penalty = tibble(penalty = 10^seq(-4, 3, length.out = 100))
     )
   ),
+
   tar_target(
     rand_forest_tun_results,
-    tune_rand_forest(rand_forest_workflow, train_folds, n_grid = 25)
+    tune_rand_forest(
+      rand_forest_workflow,
+      train_folds,
+      grid_size = 25
+    )
   ),
+
   tar_target(
     xgboost_tun_results,
-    tune_xgboost(xgboost_workflow, xgboost_params_grid, train_folds)
+    tune_xgboost(xgboost_workflow, train_folds, xgboost_param)
   ),
 
   tar_target(
@@ -217,6 +219,6 @@ list(
 
   tar_target(
     kaggle_table,
-    kaggle_comp_sub_table()
+    kaggle_comp_sub_table(submit_message)
   )
 )
